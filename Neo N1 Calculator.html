@@ -1,0 +1,408 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Neo N1 Calculator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A takeoff thrust calculator for the Airbus A320neo and A321neo in Infinite Flight. Paste SimBrief takeoff performance or type weight, temperature and elevation to get a throttle slider setting, N1 percentage and V-speeds. Styled like a retro Airbus MCDU PERF TAKE OFF page with green, cyan and amber cockpit text.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612+Mono:wght@400;700&family=Inter:wght@400;600;700&display=swap">
+<style>
+/* Layout: two black MCDU cards side by side (input left, PERF page right), stacked on phones with the PERF page first. Single dark cockpit look by design. */
+:root{
+  color-scheme: dark;
+  --room:#0b0d10;        /* page background, cockpit dark */
+  --bezel:#14171b;       /* card edge */
+  --screen:#000;         /* CRT black */
+  --white:#e8edf1;       /* labels */
+  --cyan:#3cc8f2;        /* pilot entries */
+  --green:#34d957;       /* computed values */
+  --amber:#ff9b30;       /* speeds and cautions */
+  --magenta:#e467ee;     /* reference values */
+  --dim:#6f7a86;         /* inactive */
+  --rule:#262b31;
+  --font-cdu:"B612 Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-ui:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*{box-sizing:border-box}
+body{
+  background:radial-gradient(ellipse at 50% -10%, #1a1f26 0%, var(--room) 60%) fixed, var(--room);
+  color:var(--white);
+  font-family:var(--font-ui);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:28px 40px;
+  min-height:100%;
+}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 20px}
+.top h1{margin:0;font-family:var(--font-cdu);font-size:1.15rem;letter-spacing:.12em;text-transform:uppercase;color:var(--white)}
+.top h1 span{color:var(--green)}
+.top p{margin:0;color:var(--dim);font-size:.85rem}
+.top a{color:var(--cyan)}
+
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:start}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)} .card.perf{order:-1}}
+
+.card{background:var(--screen);border-radius:26px;border:1px solid var(--rule);
+  box-shadow:0 0 0 6px var(--bezel), 0 18px 40px rgba(0,0,0,.6);overflow:hidden;min-width:0}
+.bar{display:grid;grid-template-columns:32px 1fr 32px;align-items:center;padding:14px 18px 6px;font-weight:700;font-size:.95rem}
+.bar .t{text-align:center}
+.bar .g{color:var(--dim);font-family:var(--font-cdu);font-weight:400}
+.bar .g.r{text-align:right}
+
+/* ---------- PERF screen ---------- */
+.screen{position:relative;container-type:inline-size;padding:10px 6% 22px;font-family:var(--font-cdu)}
+.screen::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px);
+  border-radius:0 0 26px 26px}
+.ttl{text-align:center;font-size:clamp(20px,5.6cqi,40px);letter-spacing:.04em;margin:6px 0 12px;color:var(--white);text-shadow:0 0 8px rgba(232,237,241,.25)}
+.ttl b{color:var(--green);font-weight:400;text-shadow:0 0 8px rgba(52,217,87,.4)}
+.rows{display:grid;grid-template-columns:1fr 1fr 1fr;column-gap:2%;row-gap:clamp(4px,1.2cqi,10px)}
+.cell{min-width:0;display:flex;flex-direction:column;gap:2px}
+.cell.c{align-items:flex-start}
+.cell.r{align-items:flex-end;text-align:right}
+.lbl{font-size:clamp(10px,2.6cqi,17px);color:var(--white);letter-spacing:.06em;white-space:nowrap}
+.val{font-size:clamp(15px,4.1cqi,29px);line-height:1.15;white-space:nowrap;font-variant-numeric:tabular-nums}
+.val.s{font-size:clamp(12px,3cqi,21px)}
+.val.big{font-size:clamp(22px,6.4cqi,46px);letter-spacing:.01em}
+.cy{color:var(--cyan);text-shadow:0 0 6px rgba(60,200,242,.35)}
+.gr{color:var(--green);text-shadow:0 0 6px rgba(52,217,87,.35)}
+.am{color:var(--amber);text-shadow:0 0 6px rgba(255,155,48,.35)}
+.mg{color:var(--magenta);text-shadow:0 0 6px rgba(228,103,238,.3)}
+.wh{color:var(--white)}
+.dm{color:var(--dim)}
+.lsk{background:none;border:0;padding:0;font:inherit;color:var(--white);cursor:pointer;font-size:clamp(14px,3.8cqi,27px);letter-spacing:.04em}
+.lsk:hover,.lsk:focus-visible{color:var(--cyan);outline:none;text-decoration:underline;text-underline-offset:4px}
+.scratch{margin-top:clamp(10px,2.4cqi,18px);min-height:1.4em;font-size:clamp(11px,2.9cqi,19px);letter-spacing:.04em;border-top:1px dashed var(--rule);padding-top:8px;line-height:1.5}
+.scratch div{white-space:normal}
+.foot{display:flex;justify-content:center;padding:4px 0 24px}
+.pill{font-family:var(--font-ui);font-weight:700;font-size:1rem;color:var(--white);background:linear-gradient(#0c0f14,#0c0f14) padding-box,linear-gradient(90deg,#6fd3ff,#b89cff,#6fd3ff) border-box;
+  border:2px solid transparent;border-radius:999px;padding:14px 56px;cursor:pointer;box-shadow:0 0 22px rgba(130,160,255,.22)}
+.pill:hover,.pill:focus-visible{box-shadow:0 0 30px rgba(130,160,255,.45);outline:none}
+
+/* ---------- INIT input ---------- */
+.init{padding:8px 22px 24px;font-family:var(--font-cdu);display:flex;flex-direction:column;gap:16px}
+.init h2{margin:4px 0 0;text-align:center;font-weight:400;font-size:1.35rem;letter-spacing:.06em}
+.init h2 b{color:var(--green);font-weight:400}
+.sec{display:flex;flex-direction:column;gap:8px}
+.sl{font-size:.8rem;letter-spacing:.08em;color:var(--white)}
+.sl em{font-style:normal;color:var(--dim)}
+textarea{width:100%;min-height:150px;resize:vertical;background:#05080b;color:var(--amber);border:1px solid #3a2a14;border-radius:10px;
+  font:12.5px/1.45 var(--font-cdu);padding:10px 12px;outline:none}
+textarea:focus{border-color:var(--amber)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.k{background:#0b0e12;color:var(--white);border:1px solid #39404a;border-radius:6px;padding:8px 12px;font:13px var(--font-cdu);letter-spacing:.06em;cursor:pointer;
+  box-shadow:inset 0 -2px 0 #000, 0 1px 0 #2b313a}
+.k:hover,.k:focus-visible{border-color:var(--cyan);color:var(--cyan);outline:none}
+.k.ghost{border-color:transparent;box-shadow:none;color:var(--dim);padding:8px 4px}
+.k.ghost:hover{color:var(--cyan)}
+.status{font-size:.78rem;line-height:1.6;letter-spacing:.04em}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+.f{display:flex;flex-direction:column;gap:3px;min-width:0}
+.f label{font-size:.78rem;letter-spacing:.07em;color:var(--white)}
+.f label small{color:var(--dim);font-size:.72rem}
+.box{display:flex;align-items:center;color:var(--cyan);font-size:1.15rem}
+.box::before{content:"[";}
+.box::after{content:"]";}
+.box input{flex:1;min-width:0;width:100%;background:transparent;border:0;color:var(--cyan);font:1.15rem var(--font-cdu);padding:2px 4px;outline:none;text-transform:uppercase}
+.box input::placeholder{color:#2a6178}
+.box:focus-within{text-shadow:0 0 8px rgba(60,200,242,.6)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{background:#0b0e12;border:1px solid #39404a;color:var(--dim);border-radius:6px;padding:7px 10px;font:13px var(--font-cdu);cursor:pointer;letter-spacing:.04em}
+.seg button[aria-pressed="true"]{color:var(--green);border-color:var(--green);box-shadow:0 0 10px rgba(52,217,87,.25)}
+.seg button:disabled{opacity:.35;cursor:not-allowed}
+.seg button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.span2{grid-column:1/-1}
+
+.notes{font-size:.85rem;color:#a7b1bc;line-height:1.6;max-width:80ch}
+.notes h3{font-family:var(--font-cdu);font-weight:400;color:var(--white);font-size:.9rem;letter-spacing:.08em;margin:0 0 6px}
+.notes ul{margin:0;padding-left:18px}
+.notes a{color:var(--cyan)}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>A320<span>NEO</span> / A321<span>NEO</span> T.O THRUST</h1>
+    <p>Infinite Flight · data from the <a href="https://community.infiniteflight.com/t/a320neo-a321neo-flying-guide-unofficial/1323497" target="_blank" rel="noopener">unofficial neo flying guide, Rev. 02</a></p>
+  </header>
+
+  <div class="grid">
+    <!-- INPUT -->
+    <section class="card in" aria-label="Flight data entry">
+      <div class="bar"><span class="g">&lt;</span><span class="t">Flight Data</span><span class="g r">INIT</span></div>
+      <div class="init">
+        <h2>INIT <b>PERF</b></h2>
+
+        <div class="sec">
+          <div class="sl">AIRCRAFT</div>
+          <div class="seg" id="acSeg">
+            <button type="button" id="ac-A20N" data-ac="A20N" aria-pressed="false">A320NEO</button>
+            <button type="button" id="ac-A21N" data-ac="A21N" aria-pressed="true">A321NEO</button>
+          </div>
+        </div>
+
+        <div class="sec">
+          <label class="sl" for="sb">SIMBRIEF T.O PERF <em>· paste the takeoff block or the whole OFP</em></label>
+          <textarea id="sb" spellcheck="false" placeholder="Paste SimBrief takeoff performance here…"></textarea>
+          <div class="btnrow">
+            <button class="k" type="button" id="parse">LOAD SIMBRIEF &gt;</button>
+            <button class="k ghost" type="button" id="sample">LOAD SAMPLE</button>
+          </div>
+          <div class="status" id="status"></div>
+        </div>
+
+        <div class="fields">
+          <div class="f"><label for="rwy">RWY</label><div class="box"><input id="rwy" placeholder="06L" maxlength="4" autocomplete="off"></div></div>
+          <div class="f"><label for="tow">TOW <small>KG</small></label><div class="box"><input id="tow" inputmode="decimal" placeholder="74500" autocomplete="off"></div></div>
+          <div class="f"><label for="oat">OAT <small>°C</small></label><div class="box"><input id="oat" inputmode="numeric" placeholder="15" autocomplete="off"></div></div>
+          <div class="f"><label for="elev">APT ELEV <small>FT</small></label><div class="box"><input id="elev" inputmode="numeric" placeholder="0" autocomplete="off"></div></div>
+          <div class="f span2"><span class="sl" id="flLbl">T.O FLAPS</span>
+            <div class="seg" id="flSeg" role="group" aria-labelledby="flLbl">
+              <button type="button" id="fl-1" data-fl="1" aria-pressed="true">1+F</button>
+              <button type="button" id="fl-2" data-fl="2" aria-pressed="false">2</button>
+              <button type="button" id="fl-3" data-fl="3" aria-pressed="false">3</button>
+            </div>
+          </div>
+          <div class="f"><label for="flex">FLEX TEMP <small>REF</small></label><div class="box"><input id="flex" inputmode="numeric" placeholder="--" autocomplete="off"></div></div>
+          <div class="f"><label for="ta">TRANS ALT</label><div class="box"><input id="ta" inputmode="numeric" placeholder="6000" autocomplete="off"></div></div>
+          <div class="f"><label for="thrred">THR RED</label><div class="box"><input id="thrred" inputmode="numeric" placeholder="ELEV+1500" autocomplete="off"></div></div>
+          <div class="f"><label for="acc">ACC</label><div class="box"><input id="acc" inputmode="numeric" placeholder="ELEV+1500" autocomplete="off"></div></div>
+          <div class="f"><label for="eoacc">ENG OUT ACC</label><div class="box"><input id="eoacc" inputmode="numeric" placeholder="= ACC" autocomplete="off"></div></div>
+          <div class="f"><span class="sl" id="vsLbl">V-SPEEDS FROM</span>
+            <div class="seg" id="vsSeg" role="group" aria-labelledby="vsLbl">
+              <button type="button" id="vs-G" data-vs="G" aria-pressed="true">GUIDE</button>
+              <button type="button" id="vs-SB" data-vs="SB" aria-pressed="false">SIMBRIEF</button>
+            </div>
+          </div>
+          <input type="hidden" id="sbv1"><input type="hidden" id="sbvr"><input type="hidden" id="sbv2">
+        </div>
+      </div>
+    </section>
+
+    <!-- PERF DISPLAY -->
+    <section class="card perf" aria-label="Performance page">
+      <div class="bar"><span class="g">&lt;</span><span class="t">Flight Metrics</span><span class="g r">×</span></div>
+      <div class="screen" id="screen" aria-live="polite"></div>
+      <div class="foot"><button class="pill" type="button" id="newf">New Flight&nbsp; ›</button></div>
+    </section>
+  </div>
+
+  <section class="notes">
+    <h3>HOW THE NUMBER IS WORKED OUT</h3>
+    <ul>
+      <li>The base throttle comes from the guide's takeoff table for your aircraft, interpolated linearly by TOW so you get one exact figure instead of a 5% step. The guide's own step value is shown as TABLE REF. The 95,000 kg (A321neo) and 75,000 kg (A320neo) rows say "90-95%", so 92.5% is used there.</li>
+      <li>Then the guide's rule of thumb is added: +1% throttle per 2,000 ft of airport elevation and +1% per 5°C above 15°C. Cold days get no reduction. VR gets +1 kt per 2,000 ft.</li>
+      <li>Throttle is turned into N1 with the guide's slider-to-N1 table (A321neo 80/85/90% → 87/92/96%; A320neo 25/60/80/90% → 41/70/87/95%), extended in a straight line past the last point.</li>
+      <li>SimBrief's FLEX temperature is shown for reference only. The guide's method doesn't use flex, and the guide hasn't been checked for engine-out climb.</li>
+      <li>F and S are the guide's Flaps 2→1 and 1→0 retraction speeds. O (green dot) comes from SimBrief when the paste has GREEN DOT; otherwise it is a rule-of-thumb estimate, 2 × TOW in tonnes + 85, marked *.</li>
+      <li>Headwind, tailwind and a wet or contaminated runway from SimBrief are flagged in the scratchpad. The guide says wind and runway length should decide your power, but gives no numbers, so they don't change the N1.</li>
+      <li>For flight simulator use only. Values are the guide author's tested and interpolated numbers, not Airbus data.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+const AC = {
+  A20N:{ name:'A320NEO', empty:44300, mtow:79000, mlw:68400, trim:'+20',
+    thr:[[50000,80],[55000,85],[60000,85],[65000,90],[70000,90],[75000,92.5],[79000,95]],
+    n1:[[25,41],[60,70],[80,87],[90,95]],
+    v:{ '1':[[50000,131,133,138],[55000,135,137,142],[60000,137,139,144],[65000,139,141,146],[70000,144,146,151],[75000,148,150,155],[79000,152,154,159]],
+        '2':[[50000,127,129,134],[55000,131,133,138],[60000,133,135,140],[65000,135,137,142],[70000,140,142,147],[75000,144,146,151],[79000,148,150,155]] },
+    retrBy:'load', retr:[[30,165,180],[50,170,185],[69,175,190],[100,180,200]],
+    crz:[[55000,390,390],[62000,380,390],[68000,360,380],[74000,340,360],[79000,320,350]] },
+  A21N:{ name:'A321NEO', empty:50100, mtow:101000, mlw:79200, trim:'+15',
+    thr:[[55000,80],[60000,80],[65000,85],[70000,85],[75000,85],[80000,90],[85000,90],[90000,90],[95000,92.5],[101000,95]],
+    n1:[[80,87],[85,92],[90,96]],
+    v:{ '1':[[55000,128,130,135],[60000,128,130,135],[65000,130,132,137],[70000,135,137,142],[75000,139,141,146],[80000,144,146,151],[85000,148,150,155],[90000,152,154,159],[95000,156,158,163],[101000,161,163,168]],
+        '2':[[55000,125,127,132],[60000,125,127,132],[65000,126,128,133],[70000,131,133,138],[75000,135,137,142],[80000,140,142,147],[85000,144,146,151],[90000,148,150,155],[95000,152,154,159],[101000,157,159,164]],
+        '3':[[70000,128,130,135],[75000,132,134,139],[80000,137,139,144],[85000,141,143,148],[90000,145,147,152],[95000,149,151,156],[101000,154,156,161]] },
+    retrBy:'weight', retr:[[60000,165,180],[70000,170,185],[80000,175,190],[90000,180,200],[101000,185,210]],
+    crz:[[60000,390,390],[70000,370,390],[80000,350,370],[90000,330,350],[101000,300,330]] }
+};
+
+const SAMPLE = `SAMPLE DATA - NOT A REAL OFP
+TAKEOFF PERFORMANCE   A21N  CFM LEAP-1A
+LEBL/BCN  RWY 06L  TORA 10997 FT
+ELEV 14 FT   OAT 17C   QNH 1016   WIND 060/08
+PLANNED TOW 74500 KG
+FLAPS CONF 1+F   THRUST FLEX 52   BLEED ON
+V1 141  VR 143  V2 146
+TRANS ALT 6000
+THR RED/ACC 1514/1514`;
+
+const $ = id => document.getElementById(id);
+const st = { ac:'A21N', fl:'1', vs:'G', page:'TO', sbV:false, sample:false, extra:{} };
+
+const seg=(a,b,x,c)=>a[c]+(b[c]-a[c])*(x-a[0])/(b[0]-a[0]);
+function interp(pts,x,c=1,ex=false){
+  const n=pts.length;
+  if(x<=pts[0][0]) return (ex&&n>1)?seg(pts[0],pts[1],x,c):pts[0][c];
+  if(x>=pts[n-1][0]) return (ex&&n>1)?seg(pts[n-2],pts[n-1],x,c):pts[n-1][c];
+  for(let i=0;i<n-1;i++) if(x<=pts[i+1][0]) return seg(pts[i],pts[i+1],x,c);
+}
+const num = v => { if(v===''||v==null) return null; const n=parseFloat(String(v).replace(/,/g,'')); return isFinite(n)?n:null; };
+function towKg(v){ let n=num(v); if(n==null) return null; if(n<200) n*=1000; return Math.round(n); }
+
+/* ---------- SimBrief parser ---------- */
+function parseSB(raw){
+  const t = raw.toUpperCase().replace(/\r/g,'');
+  const r = {}; let m;
+  if(/\bA21N\b|A321\s*-?\s*NEO|\bA321-?(?:\d{3})?N\b/.test(t)) r.ac='A21N';
+  else if(/\bA20N\b|A320\s*-?\s*NEO|\bA320-?(?:\d{3})?N\b/.test(t)) r.ac='A20N';
+  if((m=t.match(/\bRWY\s*[:\/]?\s*(\d{1,2}[LRC]?)\b/))||(m=t.match(/\b[A-Z]{4}\/(\d{2}[LRC]?)\b/))) r.rwy=m[1].padStart(m[1].match(/^\d[LRC]?$/)?m[1].length+1:m[1].length,'0');
+  if((m=t.match(/(?<![A-Z])(?:EST(?:IMATED)?\s*|PLAN(?:NED)?\s*|ACT(?:UAL)?\s*)?(?:TOW|TAKE\s*-?OFF\s*(?:WEIGHT|WT))\s*[:=]?\s*([\d.,]+)/))||(m=t.match(/(?<![A-Z])WEIGHT\s*[:=]?\s*([\d.,]+)/))){
+    let w=num(m[1]); if(w!=null){ if(w<200) w*=1000;
+      const lbs=/\bLBS?\b/.test(t)&&!/\bKGS?\b/.test(t);
+      if(lbs||w>110000) w*=0.45359237;
+      r.tow=Math.round(w); } }
+  if(m=t.match(/\bOAT\s*[:=]?\s*(M|-|\+)?\s*(\d{1,2})/)) r.oat=(m[1]==='M'||m[1]==='-'?-1:1)*+m[2];
+  if(m=t.match(/\bELEV(?:ATION)?\s*[:=]?\s*(-?\d{1,5})/)) r.elev=+m[1];
+  if(m=t.match(/\b(?:FLAPS?|CONF(?:IG)?)\s*[:=]?\s*(?:CONF\s*)?([123])\s*(\+\s*F)?/)) r.fl=m[1];
+  if(m=t.match(/\b(?:FLEX(?:\s*TO)?(?:\s*TEMP)?|SEL\s*TEMP|ASSUMED\s*TEMP|D-?TO)\s*[:=]?\s*(\d{2})\b/)) r.flex=+m[1];
+  const v1=t.match(/\bV1\s*[:=]?\s*(\d{2,3})\b/), vr=t.match(/\bVR\s*[:=]?\s*(\d{2,3})\b/), v2=t.match(/\bV2\s*[:=]?\s*(\d{2,3})\b/);
+  if(v1&&vr&&v2){ r.v1=+v1[1]; r.vr=+vr[1]; r.v2=+v2[1]; }
+  if(m=t.match(/\bTRANS(?:ITION)?\s*ALT(?:ITUDE)?\s*[:=]?\s*(\d{3,5})/)) r.ta=+m[1];
+  if(m=t.match(/\bTHR\s*RED\s*\/\s*ACC\s*[:=]?\s*(\d{3,5})\s*\/\s*(\d{3,5})/)){ r.thrred=+m[1]; r.acc=+m[2]; }
+  else {
+    if(m=t.match(/\bTHR(?:UST)?\s*RED(?:UCTION)?(?:\s*ALT)?\s*[:=]?\s*(\d{3,5})/)) r.thrred=+m[1];
+    if(m=t.match(/(?<!OUT\s)(?<!EO\s)\bACC(?:EL(?:ERATION)?)?(?:\s*ALT)?\s*[:=]?\s*(\d{3,5})/)) r.acc=+m[1];
+  }
+  if(m=t.match(/\b(?:ENG(?:INE)?\s*OUT|EO)\s*ACC\s*[:=]?\s*(\d{3,5})/)) r.eoacc=+m[1];
+  if(m=t.match(/\bGREEN\s*DOT\s*[:=]?\s*(\d{3})\b/)) r.gd=+m[1];
+  if(m=t.match(/\bHW\s*\/\s*XW\s*(-?\d{1,3})\s*\/\s*(-?\d{1,3})/)){ r.hw=+m[1]; r.xw=+m[2]; }
+  if(m=t.match(/\bRWY\s*COND\s*[:=]?\s*([A-Z]+)/)) r.cond=m[1];
+  if(/\bTHRUST\s+TOGA\b/.test(t)) r.toga=true;
+  return r;
+}
+
+function applyParsed(r){
+  const keys=[['ac','AIRCRAFT'],['rwy','RWY'],['tow','TOW'],['oat','OAT'],['elev','ELEV'],['fl','FLAPS'],['flex','FLEX'],['v1','V-SPEEDS'],['ta','TRANS ALT'],['thrred','THR RED'],['acc','ACC']];
+  if(r.ac) setAc(r.ac);
+  ['rwy','tow','oat','elev','flex','ta','thrred','acc','eoacc'].forEach(k=>{ $(k).value = r[k]!=null ? r[k] : ''; });
+  if(r.fl) setFl(r.fl);
+  st.extra={gd:r.gd,hw:r.hw,xw:r.xw,cond:r.cond,toga:r.toga};
+  if(r.v1){ $('sbv1').value=r.v1; $('sbvr').value=r.vr; $('sbv2').value=r.v2; st.sbV=true; setVs('SB'); }
+  else { $('sbv1').value=$('sbvr').value=$('sbv2').value=''; st.sbV=false; setVs('G'); }
+  const found=keys.filter(([k])=>r[k]!=null).map(([,n])=>n), miss=keys.filter(([k])=>r[k]==null).map(([,n])=>n);
+  $('status').innerHTML = found.length
+    ? `<span class="gr">READ: ${found.join(' · ')}</span>${miss.length?`<br><span class="am">NOT FOUND: ${miss.join(' · ')} — enter below</span>`:''}`
+    : `<span class="am">NOTHING RECOGNISED. Check the paste, or type the values below.</span>`;
+}
+
+/* ---------- controls ---------- */
+function press(segId,attr,val){ document.querySelectorAll(`#${segId} button`).forEach(b=>b.setAttribute('aria-pressed', String(b.dataset[attr]===val))); }
+function setAc(a){ st.ac=a; press('acSeg','ac',a); const f3=$('fl-3'); f3.disabled=(a==='A20N'); if(a==='A20N'&&st.fl==='3') setFl('2'); render(); }
+function setFl(f){ st.fl=f; press('flSeg','fl',f); render(); }
+function setVs(v){ if(v==='SB'&&!st.sbV) v='G'; st.vs=v; press('vsSeg','vs',v); $('vs-SB').disabled=!st.sbV; render(); }
+document.querySelectorAll('#acSeg button').forEach(b=>b.onclick=()=>setAc(b.dataset.ac));
+document.querySelectorAll('#flSeg button').forEach(b=>b.onclick=()=>setFl(b.dataset.fl));
+document.querySelectorAll('#vsSeg button').forEach(b=>b.onclick=()=>setVs(b.dataset.vs));
+['rwy','tow','oat','elev','flex','ta','thrred','acc','eoacc'].forEach(id=>$(id).addEventListener('input',()=>{ st.sample=false; render(); }));
+$('parse').onclick=()=>{ const t=$('sb').value.trim(); if(!t){ $('status').innerHTML='<span class="am">PASTE SIMBRIEF DATA FIRST.</span>'; return; } st.sample=/SAMPLE DATA/i.test(t); applyParsed(parseSB(t)); st.page='TO'; render(); };
+$('sample').onclick=loadSample;
+$('newf').onclick=()=>{ ['sb','rwy','tow','oat','elev','flex','ta','thrred','acc','eoacc','sbv1','sbvr','sbv2'].forEach(id=>$(id).value=''); st.sbV=false; st.sample=false; st.extra={}; st.page='TO'; setVs('G'); setFl('1'); $('status').innerHTML=''; $('sb').focus(); render(); };
+function loadSample(){ $('sb').value=SAMPLE; st.sample=true; applyParsed(parseSB(SAMPLE)); st.page='TO'; render(); }
+
+/* ---------- calculation ---------- */
+function calc(){
+  const ac=AC[st.ac], W=towKg($('tow').value), elev=num($('elev').value)??0, oatIn=num($('oat').value), oat=oatIn??15;
+  const o={ac,W,elev,oat,msgs:[]};
+  if(oatIn==null&&W) o.msgs.push(['wh','OAT NOT SET · ISA 15°C USED']);
+  if(!W){ o.msgs.unshift(['am','ENTER TOW']); return o; }
+  if(W<ac.empty){ o.msgs.unshift(['am',`TOW BELOW EMPTY WT ${ac.empty.toLocaleString('en-US')}`]); return o; }
+  o.load=(W-ac.empty)/(ac.mtow-ac.empty)*100;
+  if(W>ac.mtow) o.msgs.unshift(['am',`ABOVE MTOW ${ac.mtow.toLocaleString('en-US')} KG`]);
+  o.base=interp(ac.thr,W);
+  o.eAdj=Math.max(0,elev)/2000; o.tAdj=Math.max(0,oat-15)/5;
+  o.thr=Math.min(100,Math.round((o.base+o.eAdj+o.tAdj)*10)/10);
+  o.n1=Math.min(100,Math.round(interp(ac.n1,o.thr,1,true)*10)/10);
+  if(o.thr>95) o.msgs.unshift(['am','THR ABOVE GUIDE MAX 95%']);
+  const ref=ac.thr.find(r=>r[0]>=W)||ac.thr[ac.thr.length-1];
+  o.ref=ref[1]===92.5?'90-95':String(ref[1]);
+  o.refN1=ref[1]===92.5?`${Math.round(interp(ac.n1,90,1,true))}-${Math.round(interp(ac.n1,95,1,true))}`:String(Math.round(interp(ac.n1,ref[1],1,true)));
+  // V speeds
+  const tbl=ac.v[st.fl]||ac.v['2'];
+  if(st.fl==='3'&&W<tbl[0][0]) o.msgs.push(['am','F3 NOT IN GUIDE BELOW 70T']);
+  if(st.vs==='SB'&&st.sbV){ o.v1=+$('sbv1').value; o.vr=+$('sbvr').value; o.v2=+$('sbv2').value; o.vsrc='SB'; }
+  else { o.v1=Math.round(interp(tbl,W,1)); o.vr=Math.round(interp(tbl,W,2)+Math.max(0,elev)/2000); o.v2=Math.round(interp(tbl,W,3)); if(o.v1>o.vr)o.v1=o.vr; if(o.v2<o.vr)o.v2=o.vr; o.vsrc='G'; }
+  // retraction
+  const key=ac.retrBy==='load'?o.load:W, rr=ac.retr.find(r=>key<=r[0])||ac.retr[ac.retr.length-1];
+  o.F=rr[1]; o.S=rr[2]; o.Osb=st.extra.gd!=null; o.O=o.Osb?st.extra.gd:Math.round(2*W/1000+85);
+  o.optFL=Math.floor(interp(ac.crz,W,1)/10)*10; o.maxFL=Math.floor(interp(ac.crz,W,2)/10)*10;
+  o.clbN1a=Math.round(interp(ac.n1,70,1,true)*10)/10; o.clbN1b=Math.round(interp(ac.n1,75,1,true)*10)/10;
+  return o;
+}
+
+/* ---------- render ---------- */
+const cell=(lbl,val,cls='',pos='',vcls='')=>`<div class="cell ${pos}"><span class="lbl">${lbl}</span><span class="val ${vcls} ${cls}">${val}</span></div>`;
+const blank=(pos='')=>`<div class="cell ${pos}"></div>`;
+const D='---';
+function render(){
+  const o=calc(), ac=o.ac, ok=o.thr!=null, elev=num($('elev').value)??0;
+  const rwy=($('rwy').value||'').toUpperCase().trim();
+  const ta=num($('ta').value), tr=num($('thrred').value)??(o.W?elev+1500:null), acc=num($('acc').value)??(o.W?elev+1500:null);
+  const eo=num($('eoacc').value)??acc;
+  const flex=num($('flex').value);
+  const msgs=[...o.msgs];
+  if(st.sample) msgs.push(['mg','SAMPLE DATA LOADED']);
+  const x=st.extra||{}, wx=[];
+  if(x.hw!=null) wx.push(x.hw<0?`TW ${-x.hw} KT`:`HW ${x.hw} KT`);
+  if(x.xw!=null) wx.push(`XW ${Math.abs(x.xw)} KT`);
+  if(x.cond&&x.cond!=='DRY') wx.push(`RWY ${x.cond}`);
+  if(wx.length) msgs.push([x.cond&&x.cond!=='DRY'||(x.hw??0)<0?'am':'wh',`${wx.join(' · ')}${x.cond&&x.cond!=='DRY'?' · CONSIDER MORE POWER':''}`]);
+  if(x.toga) msgs.push(['am','SIMBRIEF SAYS TOGA']);
+  let h='';
+  if(st.page==='TO'){
+    h+=`<div class="ttl">TAKE OFF RWY <b>${rwy||'---'}</b></div><div class="rows">`;
+    h+=cell('V1', ok?o.v1:D, ok?'am':'dm');
+    h+=cell('FLP RETR', ok?(st.fl==='1'?'F=<span class="dm">---</span>':`F=<span class="gr">${o.F}</span>`):'F=---','wh','c');
+    h+=cell('T.O N1', ok?`${o.n1.toFixed(1)}%`:D, ok?'gr':'dm','r','big');
+    h+=cell('VR', ok?o.vr:D, ok?'am':'dm');
+    h+=cell('SLT RETR', ok?`S=<span class="gr">${o.S}</span>`:'S=---','wh','c');
+    h+=cell('THR SLIDER', ok?`${o.thr.toFixed(1)}%`:D, ok?'cy':'dm','r');
+    h+=cell('V2', ok?o.v2:D, ok?'am':'dm');
+    h+=cell('CLEAN', ok?`O=<span class="gr">${o.O}</span>${o.Osb?'':'<span class="dm">*</span>'}`:'O=---','wh','c');
+    h+=cell('FLAPS/TRIM', `${st.fl}${st.fl==='1'?'+F':''}/${ac.trim}%`, 'cy','r');
+    h+=cell('TRANS ALT', ta??D, ta!=null?'cy':'dm','','s');
+    h+=cell('TOW/LOAD', ok?`${(o.W/1000).toFixed(1)}/${Math.round(o.load)}%`:D, ok?'gr':'dm','c','s');
+    h+=cell('FLEX TO TEMP', flex!=null?`${flex}°`:D, flex!=null?'mg':'dm','r');
+    h+=cell('THR RED/ACC', tr!=null?`${tr}/${acc}`:D, tr!=null?'cy':'dm','','s');
+    h+=cell('TABLE REF', ok?`${o.ref}/N1 ${o.refN1}`:D, ok?'mg':'dm','c','s');
+    h+=cell('ENG OUT ACC', eo!=null?eo:D, eo!=null?'cy':'dm','r','s');
+    h+=cell('V-SPD SRC', ok?(o.vsrc==='SB'?'SIMBRIEF':'GUIDE'):D, 'wh','','s');
+    h+=blank('c');
+    h+=`<div class="cell r"><span class="lbl">NEXT</span><button class="lsk" type="button" id="nx">PHASE&gt;</button></div>`;
+    h+=`</div>`;
+  } else {
+    const tgt=ok?`${o.v2+10}-${o.v2+15}`:D;
+    h+=`<div class="ttl"><b>CLB</b> ${ac.name}</div><div class="rows">`;
+    h+=cell('CLB THR','70-75%','cy');
+    h+=cell('FLP 2→1', ok?(st.fl==='1'?'<span class="dm">N/A</span>':`${o.F}<span class="dm">*</span>`):D, ok?'gr':'dm','c');
+    h+=cell('OPT FL', ok?`FL${o.optFL}`:D, ok?'gr':'dm','r','big');
+    h+=cell('CLB N1', `${o.clbN1a??D}-${o.clbN1b??D}%`, 'gr');
+    h+=cell('FLP 1→0', ok?o.S:D, ok?'gr':'dm','c');
+    h+=cell('MAX FL', ok?`FL${o.maxFL}`:D, ok?'gr':'dm','r');
+    h+=cell('TGT SPD', tgt, ok?'am':'dm','','s');
+    h+=cell('GREEN DOT', ok?`${o.O}${o.Osb?'':'<span class="dm">*</span>'}`:D, ok?'gr':'dm','c');
+    h+=cell('CRZ MACH','.78','cy','r');
+    h+=cell('TRANS ALT', ta??D, ta!=null?'cy':'dm','','s');
+    h+=cell('TOW/LOAD', ok?`${(o.W/1000).toFixed(1)}/${Math.round(o.load)}%`:D, ok?'gr':'dm','c','s');
+    h+=cell('MLW', `${(ac.mlw/1000).toFixed(1)}T`, 'mg','r','s');
+    h+=blank(); h+=blank('c'); h+=blank('r');
+    h+=`<div class="cell"><span class="lbl">PREV</span><button class="lsk" type="button" id="nx">&lt;PHASE</button></div>`;
+    h+=blank('c');
+    h+=blank('r');
+    h+=`</div>`;
+    msgs.push(['wh','FLY V2+10/+15, NOT V/S']);
+    if(st.fl!=='1') msgs.push(['dm','* FLP 2→1 NOT RE-TESTED IN GUIDE']);
+  }
+  if(ok && st.page==='TO') msgs.push(['dm',`BASE ${o.base.toFixed(1)} +ELEV ${o.eAdj.toFixed(1)} +TEMP ${o.tAdj.toFixed(1)} ${o.Osb?'':' · *O EST'}`]);
+  h+=`<div class="scratch">${msgs.map(([c,t])=>`<div class="${c}">${t}</div>`).join('')}</div>`;
+  $('screen').innerHTML=h;
+  $('nx').onclick=()=>{ st.page=st.page==='TO'?'CLB':'TO'; render(); $('nx').focus(); };
+}
+
+loadSample();
+</script>
+
+</body></html>
